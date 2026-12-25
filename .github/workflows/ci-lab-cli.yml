@@ -1,0 +1,39 @@
+name: CI lab CLI repeats
+on:
+  push:
+    branches: [ci-lab/measure-5]
+permissions:
+  contents: read
+jobs:
+  repeat:
+    strategy:
+      fail-fast: false
+      matrix: {n: [1, 2, 3, 4]}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env: {CGO_CFLAGS: -O2 -g -fno-strict-aliasing, CGO_CXXFLAGS: -O2 -g -fno-strict-aliasing, CGO_ENABLED: '1'}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with: {go-version-file: go.mod, cache: false}
+      - id: gocache
+        run: |
+          echo "build=$(go env GOCACHE)" >> "$GITHUB_OUTPUT"
+          echo "mod=$(go env GOMODCACHE)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            ${{ steps.gocache.outputs.build }}
+            ${{ steps.gocache.outputs.mod }}
+          key: go-test-none
+          restore-keys: go-test-Linux-X64-
+      - name: CLI tests in batches, three times
+        shell: bash
+        run: |
+          R="-race -gcflags=modernc.org/sqlite/lib=-race=false -gcflags=modernc.org/libc/...=-race=false -cover -covermode=atomic"
+          go test -c $R -o $RUNNER_TEMP/cli ./cmd/gortex
+          cd cmd/gortex; $RUNNER_TEMP/cli -test.list . | grep ^Test > $RUNNER_TEMP/names
+          batch() { b=$1; re="^($(awk "NR%32==$b" $RUNNER_TEMP/names | paste -sd'|' -))\$"
+            h=$(mktemp -d); mkdir -p $h/t; HOME=$h TMPDIR=$h/t GOCACHE=${{ steps.gocache.outputs.build }} GOMODCACHE=${{ steps.gocache.outputs.mod }} $RUNNER_TEMP/cli -test.v -test.run "$re" > $RUNNER_TEMP/b$b.log 2>&1 || grep -hE '^--- FAIL|_test.go:[0-9]+: .*(exited|Error|timed)' $RUNNER_TEMP/b$b.log; }
+          export -f batch; export RUNNER_TEMP
+          for i in 1 2 3; do s=$(date +%s); echo "LAB pass $i"; seq 0 31 | xargs -P4 -I{} bash -c 'batch {}' | sed 's/^/LAB /'; echo "LAB pass $i took $(($(date +%s)-s))s"; done
