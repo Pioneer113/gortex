@@ -1,0 +1,23 @@
+name: CI lab chain
+on:
+  push:
+    branches: [ci-lab/measure-6]
+permissions:
+  contents: read
+jobs:
+  darwin: {runs-on: ubuntu-latest, steps: [{run: 'true'}]}
+  helper-fails:
+    strategy: {fail-fast: false, matrix: {a: [x, y]}}
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    steps: [{run: 'test ${{ matrix.a }} = x'}]
+  helper-times-out:
+    strategy: {fail-fast: false, matrix: {a: [x, y]}}
+    continue-on-error: true
+    timeout-minutes: 1
+    runs-on: ubuntu-latest
+    steps: [{run: 'test ${{ matrix.a }} = x || sleep 200'}]
+  release-after-failure: {needs: [darwin, helper-fails], runs-on: ubuntu-latest, steps: [{run: 'echo ${{ needs.helper-fails.result }}'}]}
+  publish-after-failure: {needs: release-after-failure, runs-on: ubuntu-latest, steps: [{run: 'true'}]}
+  release-after-timeout: {needs: [darwin, helper-times-out], runs-on: ubuntu-latest, steps: [{run: 'echo ${{ needs.helper-times-out.result }}'}]}
+  publish-after-timeout: {needs: release-after-timeout, runs-on: ubuntu-latest, steps: [{run: 'true'}]}
